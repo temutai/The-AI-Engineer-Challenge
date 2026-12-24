@@ -9,12 +9,21 @@
  */
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL ?? "";
 
-/** Ask the coach a message and get back its reply. */
-export async function sendChatMessage(message: string): Promise<string> {
+export type ChatRole = "user" | "assistant";
+
+export interface ChatMessage {
+  role: ChatRole;
+  content: string;
+}
+
+/** Send the conversation history and get back the coach's next reply. */
+export async function sendChatMessage(
+  messages: ChatMessage[]
+): Promise<string> {
   const response = await fetch(`${API_BASE_URL}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ message }),
+    body: JSON.stringify({ messages }),
   });
 
   if (!response.ok) {

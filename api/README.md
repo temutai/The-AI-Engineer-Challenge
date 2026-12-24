@@ -56,12 +56,17 @@ lsof -ti:8000 | xargs kill -9
 ### Chat Endpoint
 - **URL**: `/api/chat`
 - **Method**: POST
-- **Request Body**:
+- **Request Body** (send the full conversation history, oldest first, ending with the newest user message):
 ```json
 {
-    "message": "string"
+    "messages": [
+        {"role": "user", "content": "Hello"},
+        {"role": "assistant", "content": "Hi! What's on your mind today?"},
+        {"role": "user", "content": "I'm feeling a bit stressed about work."}
+    ]
 }
 ```
+> For backward compatibility, a single `{"message": "string"}` is also accepted and treated as a one-turn conversation.
 - **Response**: JSON object with the AI's reply:
 ```json
 {
@@ -69,7 +74,7 @@ lsof -ti:8000 | xargs kill -9
 }
 ```
 
-The chat endpoint uses the configured provider and model from your environment variables, along with a supportive mental coach system prompt.
+The chat endpoint uses the configured provider and model from your environment variables, along with a supportive mental coach system prompt. It keeps only the most recent 30 turns to bound token usage.
 
 ### Root Endpoint
 - **URL**: `/`
@@ -120,7 +125,7 @@ Once your server is running, you can test the chat endpoint using curl:
 ```bash
 curl -X POST http://127.0.0.1:8000/api/chat \
   -H "Content-Type: application/json" \
-  -d '{"message": "Hello"}'
+  -d '{"messages": [{"role": "user", "content": "Hello"}]}'
 ```
 
 You should receive a JSON response with the AI's reply:

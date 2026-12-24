@@ -1,6 +1,7 @@
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
+from typing import Literal
 import os
 from dotenv import load_dotenv
 from openai import APIConnectionError, APIError, AuthenticationError, BadRequestError, RateLimitError
@@ -21,8 +22,32 @@ app.add_middleware(
 )
 
 
+# The coach's persona is injected by the backend and never trusted from clients.
+SYSTEM_PROMPT = "You are a supportive mental coach."
+
+# Bound the history window so long chats stay within provider token limits and
+# costs stay predictable.
+MAX_HISTORY_MESSAGES = 30
+
+
+class ChatMessage(BaseModel):
+    """A single turn in the conversation history."""
+
+    role: Literal["user", "assistant"]
+    content: str
+
+
 class ChatRequest(BaseModel):
-    message: str
+    """
+    Request body for the chat endpoint.
+
+    `messages` is the full conversation history (oldest first, ending with the
+    newest user message). `message` is kept as a single-message fallback for
+    backward compatibility.
+    """
+
+    messages: list[ChatMessage] | None = None
+    message: str | None = None
 
 
 def get_provider_name() -> str:
@@ -83,16 +108,28 @@ def health():
 def chat(request: ChatRequest):
     provider = get_provider_name()
 
+    # Normalize the incoming request into a list of user/assistant turns.
+    if request.messages:
+        history = request.messages
+    elif request.message:
+        history = [ChatMessage(role="user", content=request.message)]
+    else:
+        raise HTTPException(
+            status_code=400,
+            detail="No message provided. Send `messages` (conversation history) "
+            "or a single `message`.",
+        )
+
+    # Keep only the most recent turns to bound token usage.
+    history = history[-MAX_HISTORY_MESSAGES:]
+    messages = [{"role": "system", "content": SYSTEM_PROMPT}] + [
+        {"role": turn.role, "content": turn.content} for turn in history
+    ]
+
     try:
         client, model = get_client(provider)
 
-        response = client.chat.completions.create(
-            model=model,
-            messages=[
-                {"role": "system", "content": "You are a supportive mental coach."},
-                {"role": "user", "content": request.message}
-            ]
-        )
+        response = client.chat.completions.create(model=model, messages=messages)
 
         return {"reply": response.choices[0].message.content}
 

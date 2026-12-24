@@ -8,7 +8,7 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { checkHealth, sendChatMessage } from "@/lib/api";
+import { checkHealth, sendChatMessage, type ChatMessage } from "@/lib/api";
 import { HeartIcon } from "@/components/icons";
 
 type Role = "user" | "assistant";
@@ -37,7 +37,6 @@ export default function Chat() {
   const [isSending, setIsSending] = useState(false);
 
   const idRef = useRef(0);
-  const lastUserMessageRef = useRef<string | null>(null);
   const scrollAnchorRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -63,23 +62,13 @@ export default function Chat() {
     scrollAnchorRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, isSending]);
 
-  /** Send a message and stream the reply into the conversation. */
-  const send = useCallback(
-    async (content: string) => {
-      const trimmed = content.trim();
-      if (!trimmed || isSending) return;
-
-      setInput("");
+  /** Post a history to the backend and append the coach's reply. */
+  const request = useCallback(
+    async (history: ChatMessage[]) => {
       setError(null);
-      lastUserMessageRef.current = trimmed;
-      setMessages((prev) => [
-        ...prev,
-        { id: newId(), role: "user", content: trimmed },
-      ]);
       setIsSending(true);
-
       try {
-        const reply = await sendChatMessage(trimmed);
+        const reply = await sendChatMessage(history);
         setMessages((prev) => [
           ...prev,
           { id: newId(), role: "assistant", content: reply },
@@ -94,8 +83,43 @@ export default function Chat() {
         setIsSending(false);
       }
     },
-    [isSending, newId]
+    [newId]
   );
+
+  /** Send a new user message, including the full conversation so far. */
+  const send = useCallback(
+    async (content: string) => {
+      const trimmed = content.trim();
+      if (!trimmed || isSending) return;
+
+      setInput("");
+      const userMessage: Message = {
+        id: newId(),
+        role: "user",
+        content: trimmed,
+      };
+
+      setMessages((prev) => [...prev, userMessage]);
+
+      // The backend is stateless, so we send it the whole conversation
+      // (oldest first), ending with the message the user just sent.
+      const history: ChatMessage[] = [...messages, userMessage].map(
+        ({ role, content }) => ({ role, content })
+      );
+      await request(history);
+    },
+    [messages, isSending, newId, request]
+  );
+
+  /** Re-send the current conversation after a failed request. */
+  const retry = useCallback(() => {
+    if (isSending) return;
+    const history: ChatMessage[] = messages.map(({ role, content }) => ({
+      role,
+      content,
+    }));
+    void request(history);
+  }, [messages, isSending, request]);
 
   const handleSubmit = useCallback(
     (event: FormEvent<HTMLFormElement>) => {
@@ -159,15 +183,14 @@ export default function Chat() {
         {error && (
           <div className="mb-3 flex items-start justify-between gap-3 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-sm text-rose-700">
             <p className="break-words">{error}</p>
-            {lastUserMessageRef.current && (
-              <button
-                type="button"
-                onClick={() => void send(lastUserMessageRef.current!)}
-                className="shrink-0 font-semibold text-rose-700 underline underline-offset-2 hover:text-rose-900"
-              >
-                Try again
-              </button>
-            )}
+            <button
+              type="button"
+              onClick={retry}
+              disabled={isSending}
+              className="shrink-0 font-semibold text-rose-700 underline underline-offset-2 hover:text-rose-900 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Try again
+            </button>
           </div>
         )}
 

@@ -7,6 +7,7 @@ Built with **Next.js 15** (App Router), **TypeScript**, and **Tailwind CSS**.
 ## ✨ What it does
 
 - Talks to the FastAPI backend at `POST /api/chat` and `GET /api/health`.
+- Remembers the whole conversation — every message sends the full history so the coach keeps context.
 - Shows a live **connection pill** so you always know if the backend is reachable.
 - Smooth chat bubbles, a typing indicator, and friendly error messages with a **Try again** button.
 - A cozy empty state with one-tap starter prompts.
